@@ -1,0 +1,16 @@
+# secrets and local config
+.env
+*.pem
+*.p8
+profiles.yml
+
+# local data and tooling
+*.duckdb
+data/
+__pycache__/
+.venv/
+logs/
+
+# Snowflake files with real credentials or emails
+snowflake/02_users_grants.sql
+*.local.sql
