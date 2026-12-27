@@ -1,0 +1,29 @@
+name: FAA status poller
+
+on:
+    schedule:
+        - cron: "7,22,37,52 * * * *"
+    workflow_dispatch:
+
+permissions:
+    id-token: write
+    contents: read
+
+jobs:
+    poll:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: "3.13"
+            - run: pip install -r ingestion/requirements.txt
+            - uses: aws-actions/configure-aws-credentials@v6
+              with:
+                  role-to-assume: arn:aws:iam::092620892035:role/github-flightops-poller
+                  aws-region: us-east-2
+            - name: Take one FAA photo
+              env:
+                  PREFIX: bronze
+              run: python ingestion/faa_to_s3.py
