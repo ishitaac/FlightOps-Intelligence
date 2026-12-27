@@ -1,0 +1,44 @@
+name: BTS monthly refresh
+
+on:
+    # The monthly schedule stays off until the Snowflake load is ready:
+    # schedule:
+    #   - cron: "0 15 20 * *"
+    workflow_dispatch:
+        inputs:
+            start:
+                description: "First month, like 2026-08 (empty = last 5 months)"
+                required: false
+            end:
+                description: "Last month, like 2026-10"
+                required: false
+
+permissions:
+    id-token: write
+    contents: read
+
+jobs:
+    refresh:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: "3.13"
+            - run: pip install -r ingestion/requirements.txt
+            - uses: aws-actions/configure-aws-credentials@v6
+              with:
+                  role-to-assume: arn:aws:iam::092620892035:role/github-flightops-poller
+                  aws-region: us-east-2
+            - name: Refresh BTS files
+              env:
+                  START: ${{ inputs.start }}
+                  END: ${{ inputs.end }}
+                  BUCKET: olenaglod-flightops-bronze
+              run: |
+                  if [ -n "$START$END" ]; then
+                    python ingestion/bts_to_s3.py --start "$START" --end "$END" --force --bucket "$BUCKET"
+                  else
+                    python ingestion/bts_to_s3.py --recent --force --bucket "$BUCKET"
+                  fi
