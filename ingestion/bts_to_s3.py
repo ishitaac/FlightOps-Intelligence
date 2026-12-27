@@ -14,6 +14,7 @@ Usage
   One month:   python bts_to_s3.py --year 2026 --month 8 --bucket <bucket>
   A range:     python bts_to_s3.py --start 2024-01 --end 2026-08 --bucket <bucket>
   No AWS yet:  python bts_to_s3.py --start 2024-01 --end 2024-03 --dry-run
+  Last 5 months: python bts_to_s3.py --recent --force --bucket <bucket>
 
 AWS credentials come from the normal AWS chain (AWS_PROFILE, environment
 variables or SSO). Never put keys in this file or in the repo.
@@ -25,6 +26,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+from datetime import date
 from pathlib import Path
 
 URL = (
@@ -53,10 +55,25 @@ def month_range(start: tuple[int, int], end: tuple[int, int]):
             year, month = year + 1, 1
 
 
+def recent_range():
+    today = date.today()
+    start_year = today.year
+    start_month = today.month - 4
+
+    # In January to April this lands below 1, so step back into last year
+    if start_month < 1:
+        start_month = start_month + 12
+        start_year = start_year - 1
+
+    return (start_year, start_month), (today.year, today.month)
+
+
 def download(year: int, month: int, dest: Path) -> None:
-    url = URL.format(year=year, month=month)  # month is NOT zero-padded in the BTS file name
+    # month is NOT zero-padded in the BTS file name
+    url = URL.format(year=year, month=month)
     print(f"Downloading {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": "flightops-intelligence/0.1"})
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "flightops-intelligence/0.1"})
     with urllib.request.urlopen(req, timeout=300) as resp, open(dest, "wb") as out:
         while chunk := resp.read(1 << 20):
             out.write(chunk)
@@ -80,7 +97,8 @@ def clean_to_gzip(zip_path: Path, out_path: Path) -> int:
                     body = body[:-1]
                 dst.write(body + b"\n")
                 rows += 1
-    print(f"  cleaned {rows:,} rows (trailing comma removed: {strip_trailing})")
+    print(
+        f"  cleaned {rows:,} rows (trailing comma removed: {strip_trailing})")
     return rows
 
 
@@ -130,7 +148,8 @@ def process_month(year: int, month: int, args, s3) -> str:
         if args.dry_run:
             top = Path(args.out_dir) / args.prefix.split("/")[0]
             print(f"  dry run: saved {out_path}")
-            print(f"  (to upload by hand, drag the folder '{top}' into the bucket's top level)")
+            print(
+                f"  (to upload by hand, drag the folder '{top}' into the bucket's top level)")
         else:
             print(f"  uploading to s3://{args.bucket}/{key}")
             s3.upload_file(str(out_path), args.bucket, key)
@@ -139,24 +158,35 @@ def process_month(year: int, month: int, args, s3) -> str:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--year", type=int, help="single month: year")
-    p.add_argument("--month", type=int, choices=range(1, 13), help="single month: month (1-12)")
+    p.add_argument("--month", type=int, choices=range(1, 13),
+                   help="single month: month (1-12)")
     p.add_argument("--start", help="range start, YYYY-MM")
     p.add_argument("--end", help="range end, YYYY-MM (inclusive)")
+    p.add_argument("--recent", action="store_true",
+                   help="the last 5 calendar months, for the monthly run")
     p.add_argument("--bucket", help="S3 bucket (required unless --dry-run)")
     p.add_argument("--prefix", default="bronze/bts")
-    p.add_argument("--profile", default=None, help="AWS CLI profile name (optional)")
-    p.add_argument("--dry-run", action="store_true", help="save cleaned files locally, skip the upload")
-    p.add_argument("--out-dir", default="out", help="where --dry-run saves files (same folder layout as S3)")
-    p.add_argument("--force", action="store_true", help="process months even if they already exist")
+    p.add_argument("--profile", default=None,
+                   help="AWS CLI profile name (optional)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="save cleaned files locally, skip the upload")
+    p.add_argument("--out-dir", default="out",
+                   help="where --dry-run saves files (same folder layout as S3)")
+    p.add_argument("--force", action="store_true",
+                   help="process months even if they already exist")
     args = p.parse_args()
 
     single = args.year is not None or args.month is not None
     ranged = args.start is not None or args.end is not None
-    if single == ranged:
-        p.error("use either --year and --month, or --start and --end")
-    if single:
+    if [single, ranged, args.recent].count(True) != 1:
+        p.error("use one of: --year and --month, --start and --end, or --recent")
+    if args.recent:
+        start, end = recent_range()
+        months = list(month_range(start, end))
+    elif single:
         if args.year is None or args.month is None:
             p.error("--year and --month go together")
         months = [(args.year, args.month)]
@@ -172,9 +202,11 @@ def main() -> None:
         p.error("--bucket is required unless --dry-run is set")
 
     s3 = None if args.dry_run else s3_client(args.profile)
-    results: dict[str, list[str]] = {"loaded": [], "skipped": [], "missing": []}
+    results: dict[str, list[str]] = {
+        "loaded": [], "skipped": [], "missing": []}
     for year, month in months:
-        results[process_month(year, month, args, s3)].append(f"{year}-{month:02d}")
+        results[process_month(year, month, args, s3)].append(
+            f"{year}-{month:02d}")
 
     print("\nSummary")
     for status, items in results.items():
