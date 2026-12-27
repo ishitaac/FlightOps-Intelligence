@@ -18,7 +18,7 @@ An end-to-end data project on US flight operations: ingest public aviation data,
 | BTS On-Time Performance | US flight-level delays, cancellations, cause codes | Monthly batch backfill | Ingesting |
 | Iowa Environmental Mesonet (IEM) METAR archive | Historical airport weather observations | One-time backfill | Planned |
 | NOAA Aviation Weather (METAR/TAF) | Current weather and forecasts | Poller | Planned |
-| FAA NAS Status | Airport delays, ground stops | Poller | Planned |
+| FAA NAS Status | Airport delays, ground stops | Poller, every 15 minutes | Built |
 | OpenSky Network | Live aircraft positions | Poller | Planned |
 
 Pollers only see "now", so they must run continuously to build history. Batch sources can be backfilled at any time.
@@ -78,6 +78,21 @@ AWS credentials come from the standard AWS credential chain (environment variabl
 ### 3. Load into Snowflake
 Run `snowflake/05_bronze_bts.sql`. It creates the file format and `BRONZE.BTS_ONTIME_RAW`, then runs `COPY INTO` from the S3 stage. Re-running it loads only new files.
 
+### 4. Collect FAA status
+
+```
+python ingestion/faa_to_s3.py
+```
+
+Saves the current FAA airport status to S3. On `main`, GitHub Actions runs it every 15 minutes.
+
+### More details
+
+- [FAA status poller](docs/faa_poller.md)
+- [BTS refresh job](docs/bts_refresh_job.md)
+- [BTS load into Snowflake](docs/BTS_data_ingestion_guide.md)
+- [S3 to Snowflake setup](docs/s3_snowflake_setup.md)
+
 ## Workflow
 
 - `main` holds working code only; `dev` is the integration branch.
@@ -92,7 +107,9 @@ Run `snowflake/05_bronze_bts.sql`. It creates the file format and `BRONZE.BTS_ON
 - [ ] Source and ingestion metadata columns in bronze
 - [ ] Backfill 2024 onwards
 - [ ] METAR weather (historical and live)
-- [ ] FAA NAS status and OpenSky pollers
+- [x] FAA NAS status poller (S3 bronze)
+- [ ] FAA NAS status load into Snowflake
+- [ ] OpenSky poller
 - [ ] dbt models (silver, gold) with tests
 - [ ] Airflow orchestration and pipeline monitoring
 - [ ] Delay-risk model and root-cause analytics
