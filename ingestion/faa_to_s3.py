@@ -1,12 +1,23 @@
+import os
+
+import boto3
+import requests
 from datetime import datetime, timezone
 
-import requests
+os.makedirs("data", exist_ok=True)
+
 
 URL = "https://nasstatus.faa.gov/api/airport-status-information"
+
+BUCKET = "olenaglod-flightops-bronze"
+# Sandbox on my Mac. GitHub sets PREFIX to "bronze"
+PREFIX = os.environ.get("PREFIX", "sandbox/olena")
 
 # The moment we take the photo, in UTC, like 20261227T213000Z
 now = datetime.now(timezone.utc)
 stamp = now.strftime("%Y%m%dT%H%M%SZ")
+# The day, like 2026-12-27
+day = now.strftime("%Y-%m-%d")
 
 # Ask the FAA for the current status, and give up after 30 seconds
 response = requests.get(URL, timeout=30)
@@ -26,5 +37,8 @@ with open(path, "wb") as f:
     f.write(response.content)
 print(f"Saved {path}")
 
-# Peek at the first 500 characters
-print(response.text[:500])
+# Upload the photo to S3
+s3_key = f"{PREFIX}/faa_nas/dt={day}/faa_nas_{stamp}.xml"
+s3 = boto3.client("s3")
+s3.upload_file(path, BUCKET, s3_key)
+print(f"Uploaded to s3://{BUCKET}/{s3_key}")
